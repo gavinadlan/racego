@@ -41,6 +41,7 @@ type portalEnv struct {
 	q   *queue.Queue
 	h   http.Handler
 	tag string
+	dep Deps // untuk tes yang perlu router dengan dependensi lain (mis. Snap yang gagal)
 }
 
 func newPortalEnv(t *testing.T, autoVerify bool) *portalEnv {
@@ -69,9 +70,9 @@ func newPortalEnv(t *testing.T, autoVerify bool) *portalEnv {
 		t.Fatal(err)
 	}
 	q := queue.New(rdb, inv, passSigner, cfg.Queue)
-	e := &portalEnv{t: t, db: db, inv: inv, mr: mr, q: q, tag: strings.ReplaceAll(uuid.NewString()[:8], "-", ""),
-		h: NewRouter(Deps{Cfg: cfg, DB: db, Redis: rdb, Inv: inv, Snap: payment.NewMockSnap(cfg.FrontendURL), Signer: signer,
-			Mailer: notify.NewMailer("localhost:1", "", "", "x@x"), Queue: q})}
+	dep := Deps{Cfg: cfg, DB: db, Redis: rdb, Inv: inv, Snap: payment.NewMockSnap(cfg.FrontendURL), Signer: signer,
+		Mailer: notify.NewMailer("localhost:1", "", "", "x@x"), Queue: q}
+	e := &portalEnv{t: t, db: db, inv: inv, mr: mr, q: q, tag: strings.ReplaceAll(uuid.NewString()[:8], "-", ""), dep: dep, h: NewRouter(dep)}
 	t.Cleanup(func() {
 		pattern := "%" + e.tag + "@uji.test"
 		orgs := `SELECT id FROM organizations WHERE created_by IN (SELECT id FROM users WHERE email LIKE $1)`

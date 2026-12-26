@@ -238,6 +238,14 @@ func RefundEmail(audience, eventName, orderShort, amount, event, reason, pageURL
 	return subject, financeBody("Refund", msg, pageURL, "Buka RaceGo")
 }
 
+// OrderReversedEmail: pembayaran ditarik kembali oleh bank/gerai setelah lunas, tiket dibatalkan.
+func OrderReversedEmail(buyerName, eventName, orderShort, orderURL string) (string, string) {
+	msg := fmt.Sprintf(`<p>Halo %s, pembayaran order #%s untuk <b>%s</b> ditarik kembali oleh bank atau gerai tempat kamu membayar, jadi tiket order ini tidak berlaku.</p>
+<p>Dana dikembalikan langsung oleh bank atau gerai tersebut, bukan oleh RaceGo. Bila belum kamu terima, hubungi mereka dengan bukti pembayaranmu.</p>`,
+		html.EscapeString(buyerName), html.EscapeString(orderShort), html.EscapeString(eventName))
+	return "Tiket " + eventName + " dibatalkan: pembayaran ditarik kembali", financeBody("Pembayaran ditarik kembali", msg, orderURL, "Lihat order")
+}
+
 func financeBody(title, msg, pageURL, cta string) string {
 	return fmt.Sprintf(`<div style="font-family:system-ui,sans-serif;max-width:560px">
 <h2>%s</h2>

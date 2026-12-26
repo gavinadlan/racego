@@ -28,6 +28,7 @@ const (
 	OutcomeDuplicate Outcome = "duplicate" // notifikasi yang sama sudah pernah diproses
 	OutcomeRecorded  Outcome = "recorded"  // dicatat saja (pending, atau status tidak berubah)
 	OutcomeMismatch  Outcome = "amount_mismatch"
+	OutcomeReversed  Outcome = "reversed" // uang ditarik kembali setelah lunas, tiket dibatalkan
 	OutcomeIgnored   Outcome = "ignored"
 )
 
@@ -41,7 +42,7 @@ func NewProcessor(db *pgxpool.Pool, signingKey string) *Processor {
 	return &Processor{db: db, signingKey: signingKey}
 }
 
-// Process: verifikasi → catat event (unik per order+status) → ubah status order maju saja
+// Process: verifikasi → catat event (unik per order+status+transaksi) → ubah status order maju saja
 // → tulis outbox di transaksi yang sama. Pekerjaan berat dikerjakan worker.
 func (p *Processor) Process(ctx context.Context, n Notification, raw []byte) (Outcome, error) {
 	if !n.Verify(p.signingKey) {
@@ -68,7 +69,7 @@ func (p *Processor) processVerified(ctx context.Context, n Notification, raw []b
 	err = tx.QueryRow(ctx, `
 		INSERT INTO payment_events (order_id, transaction_id, transaction_status, fraud_status, status_code, gross_amount, payment_type, payload)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (order_id, transaction_status) DO NOTHING
+		ON CONFLICT DO NOTHING
 		RETURNING id`,
 		orderID, n.TransactionID, n.TransactionStatus, n.FraudStatus, n.StatusCode, n.GrossAmount, n.PaymentType, raw,
 	).Scan(&eventID)
@@ -85,6 +86,8 @@ func (p *Processor) processVerified(ctx context.Context, n Notification, raw []b
 		outcome, err = p.markPaid(ctx, tx, orderID, n)
 	case n.IsFailed():
 		outcome, err = p.markReleased(ctx, tx, orderID, n.TransactionStatus)
+	case n.TransactionStatus == "deny":
+		outcome, err = p.markDenied(ctx, tx, orderID, n)
 	}
 	if err != nil {
 		return "", err
@@ -97,13 +100,17 @@ func (p *Processor) processVerified(ctx context.Context, n Notification, raw []b
 		metrics.Orders.WithLabelValues("paid").Inc()
 	case OutcomeReleased:
 		metrics.Orders.WithLabelValues("released").Inc()
+	case OutcomeReversed:
+		metrics.Orders.WithLabelValues("reversed").Inc()
 	}
 	return outcome, nil
 }
 
 func (p *Processor) markPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, n Notification) (Outcome, error) {
 	var total int64
-	err := tx.QueryRow(ctx, `SELECT total FROM orders WHERE id = $1`, orderID).Scan(&total)
+	var orgID uuid.UUID
+	var status string
+	err := tx.QueryRow(ctx, `SELECT total, org_id, status FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&total, &orgID, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OutcomeIgnored, nil
 	}
@@ -118,10 +125,18 @@ func (p *Processor) markPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, 
 		return OutcomeMismatch, err
 	}
 
-	// Maju saja: pending → paid, atau expired → paid (bayar telat; worker cek ulang stok).
+	if action, err := settlementBlocked(ctx, tx, orderID, status, n); err != nil {
+		return "", err
+	} else if action != "" {
+		slog.ErrorContext(ctx, "settlement tidak melunasi order: periksa manual", "order_id", orderID, "sebab", action)
+		return OutcomeRecorded, auditPayment(ctx, tx, orgID, action, orderID, map[string]any{"transaction_id": n.TransactionID, "gross_amount": n.GrossAmount})
+	}
+
+	// Maju saja: pending → paid, atau expired/cancelled → paid (uang masuk setelah slot dilepas; worker cek ulang
+	// stok lalu menerbitkan tiket atau menandai needs_refund). Uang yang masuk tidak boleh diabaikan.
 	tag, err := tx.Exec(ctx, `
 		UPDATE orders SET status = 'paid', paid_at = now()
-		WHERE id = $1 AND status IN ('pending', 'expired')`, orderID)
+		WHERE id = $1 AND status IN ('pending', 'expired', 'cancelled')`, orderID)
 	if err != nil {
 		return "", err
 	}

@@ -273,6 +273,17 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	} else if ok {
+		// Snap gagal saat order dibuat: percobaan ulang inilah yang membuat tokennya.
+		if existing.Status == "pending" && existing.SnapToken == "" && time.Now().Before(existing.ExpiresAt) {
+			snapReq, err := h.snapRequestFor(ctx, existing)
+			if err != nil {
+				httpx.Internal(w, r, err)
+				return
+			}
+			if !h.startPayment(w, r, &existing, snapReq) {
+				return
+			}
+		}
 		httpx.JSON(w, http.StatusOK, existing)
 		return
 	}
@@ -362,28 +373,62 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	metrics.Orders.WithLabelValues("created").Inc()
 	resp := OrderResponse{OrderID: orderID, Status: "pending", Total: subtotal, ExpiresAt: expiresAt, Qty: hold.Qty}
-	snapRes, err := h.snap.CreateTransaction(ctx, payment.SnapRequest{
-		OrderID:       orderID.String(),
-		GrossAmount:   subtotal,
-		Items:         []payment.SnapItem{{ID: cat.ID.String(), Price: cat.Price, Quantity: hold.Qty, Name: truncate(cat.EventName+" "+cat.Code, 50)}},
-		CustomerName:  req.Participants[0].FullName,
-		CustomerEmail: req.Participants[0].Email,
-		ExpiryMinutes: max(1, int(time.Until(expiresAt).Minutes())),
-		FinishURL:     h.frontendURL + "/orders/" + orderID.String(),
-	})
-	if err != nil {
-		// Order tetap pending; pembeli bisa mencoba bayar lagi dari halaman order sebelum timer habis.
-		slog.ErrorContext(ctx, "snap gagal", "order_id", orderID, "err", err)
-		httpx.Error(w, http.StatusBadGateway, "payment_unavailable", "Layanan pembayaran sedang sibuk, coba lagi sebentar")
+	p := req.Participants[0]
+	if !h.startPayment(w, r, &resp, h.snapRequest(resp, cat.ID, cat.Price, cat.EventName, cat.Code, strings.TrimSpace(p.FullName), strings.TrimSpace(p.Email))) {
 		return
+	}
+	httpx.JSON(w, http.StatusCreated, resp)
+}
+
+func (h *Handler) snapRequest(o OrderResponse, categoryID uuid.UUID, price int64, eventName, code, name, email string) payment.SnapRequest {
+	return payment.SnapRequest{
+		OrderID:       o.OrderID.String(),
+		GrossAmount:   o.Total,
+		Items:         []payment.SnapItem{{ID: categoryID.String(), Price: price, Quantity: o.Qty, Name: truncate(eventName+" "+code, 50)}},
+		CustomerName:  name,
+		CustomerEmail: email,
+		ExpiryMinutes: max(1, int(time.Until(o.ExpiresAt).Minutes())),
+		FinishURL:     h.frontendURL + "/orders/" + o.OrderID.String(),
+	}
+}
+
+// snapRequestFor menyusun ulang permintaan Snap dari data order yang tersimpan. Harga satuan diambil dari
+// order (subtotal / qty), jadi jumlah item selalu sama dengan total.
+func (h *Handler) snapRequestFor(ctx context.Context, o OrderResponse) (payment.SnapRequest, error) {
+	var categoryID uuid.UUID
+	var price int64
+	var eventName, code, name, email string
+	err := h.db.QueryRow(ctx, `
+		SELECT o.category_id, o.subtotal / o.qty, e.name, c.code, p.full_name, p.email
+		FROM orders o
+		JOIN events e ON e.id = o.event_id
+		JOIN ticket_categories c ON c.id = o.category_id
+		JOIN participants p ON p.order_id = o.id
+		WHERE o.id = $1 ORDER BY p.id LIMIT 1`, o.OrderID).Scan(&categoryID, &price, &eventName, &code, &name, &email)
+	if err != nil {
+		return payment.SnapRequest{}, err
+	}
+	return h.snapRequest(o, categoryID, price, eventName, code, name, email), nil
+}
+
+// startPayment meminta token Snap, menyimpannya, dan mengisi o; false bila sudah membalas galat.
+func (h *Handler) startPayment(w http.ResponseWriter, r *http.Request, o *OrderResponse, req payment.SnapRequest) bool {
+	ctx := r.Context()
+	res, err := h.snap.CreateTransaction(ctx, req)
+	if err != nil {
+		// Order tetap pending; kirim ulang dengan Idempotency-Key yang sama (tombol di form pendaftaran)
+		// mencoba membuat token lagi sebelum timer habis.
+		slog.ErrorContext(ctx, "snap gagal", "order_id", o.OrderID, "err", err)
+		httpx.Error(w, http.StatusBadGateway, "payment_unavailable", "Layanan pembayaran sedang sibuk, coba lagi sebentar")
+		return false
 	}
 	if _, err := h.db.Exec(ctx, `UPDATE orders SET snap_token = $2, payment_url = $3 WHERE id = $1`,
-		orderID, snapRes.Token, snapRes.RedirectURL); err != nil {
+		o.OrderID, res.Token, res.RedirectURL); err != nil {
 		httpx.Internal(w, r, err)
-		return
+		return false
 	}
-	resp.SnapToken, resp.RedirectURL, resp.Mock = snapRes.Token, snapRes.RedirectURL, snapRes.Mock
-	httpx.JSON(w, http.StatusCreated, resp)
+	o.SnapToken, o.RedirectURL, o.Mock = res.Token, res.RedirectURL, res.Mock
+	return true
 }
 
 // GetOrder: GET /v1/orders/{orderID} — hanya pemilik order. Dipakai frontend untuk polling status.

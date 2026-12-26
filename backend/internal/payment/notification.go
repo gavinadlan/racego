@@ -48,9 +48,11 @@ func (n Notification) IsPaid() bool {
 }
 
 // IsFailed: pembayaran tidak akan terjadi; slot harus dikembalikan.
+// "deny" sengaja tidak termasuk: itu hanya satu percobaan yang ditolak (mis. kartu), dan pembeli masih bisa
+// membayar order Snap yang sama dengan metode lain. Slotnya kembali lewat timer order bila tidak jadi dibayar.
 func (n Notification) IsFailed() bool {
 	switch n.TransactionStatus {
-	case "expire", "cancel", "deny", "failure":
+	case "expire", "cancel", "failure":
 		return true
 	}
 	return false

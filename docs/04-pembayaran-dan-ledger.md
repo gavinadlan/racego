@@ -29,10 +29,10 @@ Salin URL `https://….trycloudflare.com`, lalu di dashboard sandbox → *Settin
 ## Alur webhook (`backend/internal/payment/webhook.go`)
 
 1. Verifikasi `signature_key` = SHA512(order_id + status_code + gross_amount + server_key), dibandingkan constant-time.
-2. Simpan ke `payment_events` dengan `UNIQUE (order_id, transaction_status)` → notifikasi dobel diabaikan.
+2. Simpan ke `payment_events` dengan `UNIQUE (order_id, transaction_status, transaction_id)` → notifikasi dobel diabaikan, tetapi tiap percobaan bayar pada order yang sama tetap tercatat.
 3. Lunas hanya bila `settlement`, atau `capture` dengan `fraud_status = accept`.
 4. Nominal `gross_amount` harus sama dengan `orders.total`; bila beda → tidak ditandai lunas, dicatat di `audit_logs`.
-5. Status order hanya bergerak maju (`pending/expired → paid`, `pending → expired/cancelled`), sehingga notifikasi yang datang tidak berurutan tidak merusak data.
+5. Status order hanya bergerak maju (`pending/expired/cancelled → paid`, `pending → expired/cancelled`), sehingga notifikasi yang datang tidak berurutan tidak merusak data. Uang yang masuk setelah slot dilepas berujung tiket (bila kuota masih ada) atau `needs_refund`. `deny` hanya dicatat: itu satu percobaan yang ditolak, dan pembeli masih bisa membayar order yang sama sampai timernya habis.
 6. Pesan `order.paid` / `order.released` ditulis ke `outbox` dalam transaksi yang sama, lalu handler membalas 200 dengan cepat.
 
 Kode status ke Midtrans: 200 = selesai; 403 = signature salah; 5xx = Midtrans akan mengirim ulang.
@@ -70,6 +70,7 @@ Biaya PG estimasi VA = Rp4.000 + PPN 11% = **Rp4.440**. Fee platform = **Rp10.50
 | Pencairan ditolak `payout.reject`, payout | `payout_dalam_proses` 300.000 | `saldo_mitra_tersedia` 300.000 |
 | Transfer gagal `payout.fail`, payout | `payout_dalam_proses` 300.000 | `saldo_mitra_tersedia` 300.000 |
 | Transfer selesai `payout.complete`, payout | `payout_dalam_proses` 300.000 | `kas_midtrans` 300.000 |
+| Pembayaran ditarik kembali `order.reversed`, order | `saldo_mitra_tertahan` **atau** `saldo_mitra_tersedia` 335.060 · `pendapatan_platform` 10.500 | `kas_midtrans` 345.560 |
 | Refund disetujui `order.refund`, order | `saldo_mitra_tertahan` **atau** `saldo_mitra_tersedia` 335.060 · `pendapatan_platform` 10.500 · `beban_refund_pg` 4.440 | `kas_midtrans` 350.000 |
 
 Semua akun mitra memakai `org_id`. Jumlah rilis dan refund **diambil dari entri jurnal `order.paid` aslinya** (`ledger.PaidOf`), bukan dihitung ulang.
@@ -116,6 +117,17 @@ Rekening = rekening dari pengajuan verifikasi yang **disetujui**. Saat super adm
 - Jurnal ditulis saat **disetujui** (kejadian ekonominya sudah pasti), bukan saat uang sampai.
 - **Kuota tidak dikembalikan** ke penjualan (sederhana dan aman terhadap Redis). Saran fase berikut: kembalikan slot lewat outbox `order.released` yang sudah ada, hanya bila penjualan masih buka.
 - Super admin tetap boleh me-refund order yang tiketnya sudah `collected`; UI memberi peringatan.
+
+### Pembayaran ditarik kembali (reversal)
+
+Untuk Permata VA, Mandiri Bill, dan Indomaret, transaksi yang sudah `settlement` dalam kasus langka berubah menjadi `deny`, biasanya 1–5 menit kemudian ([dokumentasi Midtrans](https://docs.midtrans.com/docs/transaction-status-cycle)). Penyedia pembayaran mengembalikan uangnya sendiri ke pembeli, jadi ini **bukan refund** (`internal/payment/reversal.go`).
+
+- **Pengenal:** `deny` dengan `transaction_id` yang sama dengan pembayaran yang melunasi order. `deny` dari percobaan lain hanya dicatat, juga bila datang terlambat.
+- **Satu transaksi:** order → `cancelled`, tiket → `cancelled` (scanner menolaknya), jurnal `order.reversed` (kebalikan persis `order.paid`), pengajuan refund yang belum diputuskan → `rejected`, audit `payment.reversed`. Pembeli dikabari lewat email. Order ini tidak dihitung di laporan penjualan. Saldo mitra boleh negatif, sama seperti refund.
+- **Kuota dan batas per pembeli tidak dikembalikan** bila tiket sudah terbit, sama seperti refund.
+- **Asumsi:** biaya PG ikut batal bersama transaksinya. Cocokkan dengan laporan settlement.
+- **Perlu dicek manual** (hanya audit + log galat): `payment.reversed_after_refund` (order sudah di-refund), `payment.paid_after_reversal` (dibayar lagi setelah dibatalkan), `payment.settled_after_deny` (settlement datang setelah deny untuk transaksi yang sama).
+- **Batasan:** hanya lewat webhook. Cek status berkala tidak memeriksa ulang order yang sudah lunas.
 
 ### Laporan & integritas
 
