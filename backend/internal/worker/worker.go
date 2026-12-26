@@ -189,6 +189,8 @@ func (w *Worker) handle(ctx context.Context, tx pgx.Tx, m message) error {
 		return w.onOrderPaid(ctx, tx, p.OrderID, p.PaymentType)
 	case "order.released":
 		return w.onOrderReleased(ctx, tx, p.OrderID)
+	case "order.reversed":
+		return w.onOrderReversed(ctx, tx, p.OrderID)
 	case "ticket.email":
 		return w.onTicketEmail(ctx, tx, p.OrderID)
 	case "kyc.email":
@@ -291,6 +293,19 @@ func (w *Worker) onOrderReleased(ctx context.Context, tx pgx.Tx, orderID uuid.UU
 	}
 	_, err = w.inv.Release(ctx, o.CategoryID.String(), o.ReservationID, hold)
 	return err
+}
+
+// onOrderReversed: order & tiket sudah dibatalkan di transaksi webhook; di sini hanya mengabari pembeli.
+func (w *Worker) onOrderReversed(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) error {
+	var name, email, eventName string
+	if err := tx.QueryRow(ctx, `
+		SELECT u.name, u.email, e.name FROM orders o
+		JOIN users u ON u.id = o.buyer_id JOIN events e ON e.id = o.event_id
+		WHERE o.id = $1`, orderID).Scan(&name, &email, &eventName); err != nil {
+		return err
+	}
+	subject, body := notify.OrderReversedEmail(name, eventName, orderID.String()[:8], w.frontendURL+"/orders/"+orderID.String())
+	return w.mailer.Send(email, subject, body)
 }
 
 func (w *Worker) onTicketEmail(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) error {
@@ -434,6 +449,7 @@ func (w *Worker) syncStock(ctx context.Context) {
 // expireOrders menandai order pending yang lewat waktu lalu mengantrekan pengembalian slot.
 // reconcilePayments menanyakan ke Midtrans status order yang belum lunas dalam 24 jam terakhir,
 // selama Midtrans belum memberi status akhir. Menangkap pembayaran yang webhook-nya tidak sampai.
+// "deny" bukan status akhir: pembeli bisa mencoba lagi pada order yang sama.
 func (w *Worker) reconcilePayments(ctx context.Context) {
 	if w.reconciler == nil {
 		return
@@ -446,7 +462,7 @@ func (w *Worker) reconcilePayments(ctx context.Context) {
 		  AND NOT EXISTS (
 		    SELECT 1 FROM payment_events pe
 		    WHERE pe.order_id = o.id
-		      AND pe.transaction_status IN ('settlement', 'capture', 'expire', 'cancel', 'deny', 'failure'))
+		      AND pe.transaction_status IN ('settlement', 'capture', 'expire', 'cancel', 'failure'))
 		ORDER BY o.created_at DESC
 		LIMIT 50`)
 	if err != nil {

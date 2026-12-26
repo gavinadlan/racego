@@ -110,7 +110,12 @@ export function OrderStatusView() {
           </div>
         )}
         {(order.status === "expired" || order.status === "cancelled") && (
-          <p className="mt-4 text-sm text-muted">Order tidak dibayar sehingga slot dikembalikan. Silakan daftar ulang bila kuota masih ada.</p>
+          <p className="mt-4 text-sm text-muted">
+            {/* Order batal yang tiketnya sempat terbit = pembayaran ditarik kembali setelah lunas. */}
+            {order.status === "cancelled" && order.tickets_issued > 0
+              ? "Pembayaran ditarik kembali oleh bank atau gerai tempat kamu membayar, jadi tiket order ini tidak berlaku. Dana dikembalikan langsung oleh mereka."
+              : "Order tidak dibayar sehingga slot dikembalikan. Silakan daftar ulang bila kuota masih ada."}
+          </p>
         )}
         {order.status === "needs_refund" && (
           <p className="mt-4 text-sm text-muted">Pembayaran masuk setelah kuota habis. Dana akan dikembalikan oleh penyelenggara.</p>

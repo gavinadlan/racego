@@ -43,9 +43,9 @@ var (
 	Reservations = f.NewCounterVec(prometheus.CounterOpts{
 		Name: "racego_reservations_total", Help: "Hasil percobaan reservasi stok.",
 	}, []string{"result"})
-	// Orders: created | paid | released | expired.
+	// Orders: created | paid | released | reversed | expired.
 	Orders = f.NewCounterVec(prometheus.CounterOpts{
-		Name: "racego_orders_total", Help: "Peristiwa order: dibuat, lunas, dilepas gateway, kedaluwarsa.",
+		Name: "racego_orders_total", Help: "Peristiwa order: dibuat, lunas, dilepas gateway, pembayaran ditarik kembali, kedaluwarsa.",
 	}, []string{"event"})
 
 	StockClamped = f.NewCounter(prometheus.CounterOpts{
@@ -133,7 +133,7 @@ func method(m string) string {
 }
 
 var outboxTopics = map[string]bool{
-	"order.paid": true, "order.released": true, "ticket.email": true,
+	"order.paid": true, "order.released": true, "order.reversed": true, "ticket.email": true,
 	"kyc.email": true, "payout.email": true, "refund.email": true,
 }
 

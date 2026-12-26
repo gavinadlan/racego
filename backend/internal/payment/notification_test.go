@@ -33,7 +33,8 @@ func TestStatusMapping(t *testing.T) {
 		{"pending", "", false, false},
 		{"expire", "", false, true},
 		{"cancel", "", false, true},
-		{"deny", "", false, true},
+		{"failure", "", false, true},
+		{"deny", "", false, false}, // satu percobaan ditolak, order masih bisa dibayar
 	}
 	for _, c := range cases {
 		n := Notification{TransactionStatus: c.status, FraudStatus: c.fraud}

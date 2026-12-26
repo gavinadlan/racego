@@ -107,7 +107,9 @@ func (s *Service) eventSales(ctx context.Context, orgID uuid.UUID) ([]EventSales
 		  SELECT o.event_id, j.ref_type, j.ref_id, e.account, e.debit, e.credit, o.total
 		  FROM ledger_journals j JOIN ledger_entries e ON e.journal_id = j.id
 		  JOIN orders o ON o.id::text = j.ref_id
-		  WHERE j.ref_type IN ('order.paid', 'order.refund') AND o.org_id = $1)
+		  WHERE j.ref_type IN ('order.paid', 'order.refund') AND o.org_id = $1
+		    -- pembayaran yang ditarik kembali bukan penjualan
+		    AND NOT EXISTS (SELECT 1 FROM ledger_journals x WHERE x.ref_type = 'order.reversed' AND x.ref_id = j.ref_id))
 		SELECT ev.id, ev.name, ev.race_date::text,
 		  count(DISTINCT j.ref_id) FILTER (WHERE j.ref_type = 'order.paid')::int,
 		  count(DISTINCT j.ref_id) FILTER (WHERE j.ref_type = 'order.refund')::int,
@@ -160,13 +162,14 @@ var kindLabel = map[string]string{
 	"payout.fail":     "Pencairan gagal, saldo dikembalikan",
 	"payout.complete": "Pencairan selesai ditransfer",
 	"order.refund":    "Refund order",
+	"order.reversed":  "Pembayaran ditarik kembali",
 }
 
 func (s *Service) mutations(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]Mutation, int, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, j.created_at, j.ref_type, coalesce(ev.name, ''), e.account, e.credit - e.debit, j.ref_id
 		FROM ledger_entries e JOIN ledger_journals j ON j.id = e.journal_id
-		LEFT JOIN orders o ON j.ref_type IN ('order.paid', 'balance.release', 'order.refund') AND o.id::text = j.ref_id
+		LEFT JOIN orders o ON j.ref_type IN ('order.paid', 'balance.release', 'order.refund', 'order.reversed') AND o.id::text = j.ref_id
 		LEFT JOIN events ev ON ev.id = o.event_id
 		WHERE e.org_id = $1 ORDER BY e.id DESC LIMIT $2 OFFSET $3`, orgID, limit, offset)
 	if err != nil {

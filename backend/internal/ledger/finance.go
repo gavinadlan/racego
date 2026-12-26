@@ -96,6 +96,30 @@ func OrderRefund(orderID, orgID uuid.UUID, total int64, paid Paid, released bool
 	return j, j.Validate()
 }
 
+// OrderReversed membalik order.paid persis: penyedia pembayaran menarik kembali uangnya, jadi tidak ada dana
+// keluar ke pembeli dan tidak ada beban refund. Asumsi: biaya PG (estimasi) ikut batal bersama transaksinya.
+//
+//	Kredit kas_midtrans                     kas yang tadinya diterima
+//	Debit  saldo_mitra_tersedia/tertahan    bagian mitra   (boleh membuat saldo negatif)
+//	Debit  pendapatan_platform              fee platform
+func OrderReversed(orderID, orgID uuid.UUID, paid Paid, released bool) (Journal, error) {
+	partnerAcc := AccPartnerHeld
+	if released {
+		partnerAcc = AccPartnerAvailable
+	}
+	j := Journal{RefType: "order.reversed", RefID: orderID.String(), Memo: fmt.Sprintf("Pembayaran order %s ditarik kembali", orderID)}
+	for _, e := range []Entry{
+		{Account: AccMidtransCash, Credit: paid.Cash},
+		{Account: partnerAcc, OrgID: &orgID, Debit: paid.Partner},
+		{Account: AccPlatformRevenue, Debit: paid.PlatformFee},
+	} {
+		if e.Debit != 0 || e.Credit != 0 {
+			j.Entries = append(j.Entries, e)
+		}
+	}
+	return j, j.Validate()
+}
+
 // Querier dipenuhi *pgxpool.Pool dan pgx.Tx.
 type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
