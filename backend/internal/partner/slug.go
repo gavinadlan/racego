@@ -39,7 +39,7 @@ func Slugify(s string) string {
 // Slug org menjadi bagian URL frontend (/org/{slug}), jadi nama route frontend dicadangkan.
 var reservedOrgSlugs = map[string]bool{
 	"masuk": true, "akun": true, "org": true, "events": true, "kalender": true, "penyelenggara": true,
-	"untuk-penyelenggara": true, "tickets": true, "orders": true, "api": true, "admin": true,
+	"untuk-penyelenggara": true, "tickets": true, "orders": true, "pesanan": true, "api": true, "admin": true,
 	"daftar-mitra": true, "uploads": true,
 }
 

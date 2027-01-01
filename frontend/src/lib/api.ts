@@ -168,6 +168,39 @@ export type Order = {
   tickets_issued: number; // tiket terbit beberapa detik setelah lunas (worker)
 };
 
+/** Satu baris di halaman Pesanan saya (GET /v1/me/orders). */
+export type MyOrder = {
+  order_id: string;
+  status: Order["status"];
+  total: number;
+  qty: number;
+  tickets_issued: number;
+  created_at: string;
+  expires_at: string;
+  event_id: string;
+  event_name: string;
+  race_date: string;
+  category_code: string;
+  org_name: string;
+};
+
+/** Meminta pembayaran untuk order yang belum punya token Snap. */
+export const payOrder = (orderId: string) => apiFetch<Order>(`/v1/orders/${orderId}/pay`, { method: "POST" });
+
+/** Data peserta milik akun, dipakai mengisi form pendaftaran. String kosong = belum diisi. */
+export type RunnerProfile = {
+  id_number: string;
+  birth_date: string;
+  gender: "M" | "F" | "";
+  jersey_size: string;
+  emergency_name: string;
+  emergency_phone: string;
+};
+
+export const JERSEY_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
+export const saveRunnerProfile = (body: RunnerProfile) => apiFetch<RunnerProfile>("/v1/me/runner-profile", { method: "PUT", body });
+export const deleteRunnerProfile = () => apiFetch<void>("/v1/me/runner-profile", { method: "DELETE" });
+
 export type MyTicket = {
   id: string;
   status: "issued" | "collected" | "cancelled" | "refunded";

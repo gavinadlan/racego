@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { apiFetch, ApiError, type Order } from "@/lib/api";
+import { apiFetch, ApiError, payOrder, type Order } from "@/lib/api";
 import { formatCountdown, formatRupiah } from "@/lib/format";
 import { openSnap } from "@/lib/snap";
 import { useApi } from "@/lib/use-api";
@@ -16,6 +16,8 @@ export function OrderStatusView() {
   const { data: order, error, reload } = useApi<Order>(userId ? `/v1/orders/${orderId}` : null, [userId]);
   const [now, setNow] = useState(() => Date.now());
   const [simError, setSimError] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   // Status lunas datang dari webhook (asinkron), tiket dari worker beberapa detik kemudian:
   // polling tiap 2 detik selama masih pending, atau sudah lunas tapi tiket belum semua terbit.
@@ -44,10 +46,25 @@ export function OrderStatusView() {
     }
   }
 
+  // Layanan pembayaran gagal saat order dibuat, jadi belum ada token: minta lagi lalu langsung buka popup.
+  async function requestPayment() {
+    setPaying(true);
+    setPayError(null);
+    try {
+      const o = await payOrder(orderId);
+      if (o.snap_token && !o.mock) await openSnap(o.snap_token, { onClose: reload, onSuccess: reload, onPending: reload });
+    } catch (e) {
+      setPayError(e instanceof ApiError ? e.message : "Gagal membuka pembayaran. Coba lagi sebentar.");
+    } finally {
+      setPaying(false);
+      reload();
+    }
+  }
+
   const remaining = new Date(order.expires_at).getTime() - now;
   return (
     <>
-      <PageTitle title="Status order" back={{ href: "/", label: "Event" }} />
+      <PageTitle title="Status order" back={{ href: "/pesanan", label: "Pesanan saya" }} />
       <div className="max-w-xl rounded-md border border-line bg-card p-6">
         <div className="flex items-center justify-between">
           <StatusBadge status={order.status} />
@@ -75,15 +92,27 @@ export function OrderStatusView() {
                 </div>
                 {simError && <p className="mt-2 text-sm text-red-700">{simError}</p>}
               </div>
+            ) : order.snap_token ? (
+              <button
+                className="mt-5 rounded-md bg-hivis px-4 py-2 text-sm font-semibold text-asphalt"
+                onClick={() => openSnap(order.snap_token!, { onClose: reload, onSuccess: reload, onPending: reload })}
+              >
+                Buka pembayaran
+              </button>
             ) : (
-              order.snap_token && (
-                <button
-                  className="mt-5 rounded-md bg-hivis px-4 py-2 text-sm font-semibold text-asphalt"
-                  onClick={() => openSnap(order.snap_token!, { onClose: reload, onSuccess: reload, onPending: reload })}
-                >
-                  Buka pembayaran
-                </button>
+              remaining > 0 && (
+                <div className="mt-5">
+                  <p className="text-sm text-muted">Pembayaran belum sempat dibuat karena layanannya sibuk. Slotmu masih ditahan.</p>
+                  <button className="mt-3 rounded-md bg-hivis px-4 py-2 text-sm font-semibold text-asphalt disabled:opacity-40" disabled={paying} onClick={requestPayment}>
+                    {paying ? "Memproses…" : "Lanjutkan pembayaran"}
+                  </button>
+                </div>
               )
+            )}
+            {payError && (
+              <p className="mt-2 text-sm text-red-700" role="alert">
+                {payError}
+              </p>
             )}
           </>
         )}

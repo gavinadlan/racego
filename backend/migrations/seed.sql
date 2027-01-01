@@ -9,8 +9,8 @@ INSERT INTO users (id, email, name, phone) VALUES
   ('44444444-4444-4444-4444-444444444444', 'rina@racego.local', 'Rina (Owner Bandung)',    '081200000004')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO runner_profiles (user_id, id_number, birth_date, gender, blood_type, jersey_size, emergency_name, emergency_phone) VALUES
-  ('11111111-1111-1111-1111-111111111111', '3171000000000001', '1995-06-15', 'M', 'O', 'L', 'Ibu Budi', '081299999999')
+INSERT INTO runner_profiles (user_id, birth_date, gender, blood_type, jersey_size, emergency_name, emergency_phone) VALUES
+  ('11111111-1111-1111-1111-111111111111', '1995-06-15', 'M', 'O', 'L', 'Ibu Budi', '081299999999')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO organizations (id, slug, name, kyc_status, fee_bps, city, theme_color, website, instagram, description) VALUES

@@ -21,8 +21,9 @@ npm run build
 | `/events/[eventId]` | Detail event, hitung mundur, pilih kategori → reservasi slot (timer) → isi data peserta → bayar |
 | `/orders/[orderId]` | Status order (polling); di mode mock ada tombol simulasi bayar |
 | `/masuk` | Masuk/daftar dengan email + kode 6 digit; `?next=/path` (hanya path relatif) untuk kembali setelah login |
-| `/akun` | Profil (nama, no. HP), peran mitra, keluar; `?baru=1&next=…` = "Lengkapi profil" setelah daftar |
+| `/akun` | Profil (nama, no. HP), profil pelari (isian otomatis pendaftaran), peran mitra, keluar; `?baru=1&next=…` = "Lengkapi profil" setelah daftar |
 | `/tickets` | Tiket saya: tiket berbentuk BIB dengan QR |
+| `/pesanan` | Pesanan saya: status, sisa waktu bayar, tautan lanjut bayar atau lihat tiket |
 | `/daftar-mitra` | Daftarkan penyelenggara (login wajib): nama, alamat/slug dengan cek ketersediaan, kota, profil |
 | `/org/[org]` | Dashboard mitra, tab **Event**: status (Draft/Terbit/Ditutup), penjualan, progres race pack, Buat/Edit (owner/admin), scanner. `?baru=1` = banner setelah mendaftar |
 | `/org/[org]/tim` | Tab **Tim** (owner & admin): undang anggota via email, undangan tertunda (kirim ulang/cabut); owner juga ubah peran & hapus anggota |

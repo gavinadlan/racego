@@ -6,7 +6,9 @@ Urut dari yang paling berdampak. Centang bila selesai.
 
 - [x] **Login email OTP**: kode 6 digit, sesi cookie HttpOnly di Postgres, `X-User-ID` hanya di development
 - [ ] **Login Google**
-- [ ] **Profil pelari** (`runner_profiles`): isi sekali, prefill semua peserta
+- [x] **Profil pelari** (`runner_profiles`): isi sekali di `/akun`, mengisi peserta pertama saat mendaftar; nomor identitas terenkripsi
+- [x] **Pesanan saya** (`/pesanan`): riwayat order dan jalan kembali ke pembayaran yang tertunda
+- [ ] Profil untuk peserta lain (keluarga/teman) saat satu order berisi beberapa orang
 - [x] **Antrian virtual (waiting room)** per event: lobi + urutan acak, pemanggilan bertahap, pass HMAC, ringkasan langsung untuk mitra
 - [x] **Turnstile (opsional)** di permintaan kode OTP & saat masuk antrean (bukan di checkout); menyulitkan skrip sederhana, tidak menghentikan bot canggih
 - [ ] **Anti multi-akun**: batas per NIK, deteksi akun/perangkat ganda (antrian & Turnstile belum mencegahnya)
@@ -54,7 +56,7 @@ Urut dari yang paling berdampak. Centang bila selesai.
 - [x] Uji beban k6 dengan angka: `browse`, `war`, `war-noqueue`, `soak`, chaos ringan, pemeriksaan integritas otomatis; hasil di [11-performa.md](11-performa.md)
 - [ ] Sisa observabilitas: alerting (Alertmanager), tracing terdistribusi (OpenTelemetry), log terpusat, metrik per event untuk mitra
 - [x] Batas di atas 5.000 pengguna, scale-out API N=1/2/4 + 2 worker, rolling restart, audit aman-multi-instance ([13](13-skala-lanjutan.md)); PgBouncer dan cache baca di proses API diuji, tidak terbukti, tidak diterapkan
-- [ ] Sisa multi-instance: penyimpanan unggahan/KYC bersama, kunci `migrate up`, `RestoreUserLimits` di antara dua worker, `/healthz` yang tidak bergantung pool, drain readiness; batas percobaan OTP serentak ([13](13-skala-lanjutan.md#a-audit-aman-multi-instance))
+- [ ] Sisa multi-instance: penyimpanan unggahan/KYC bersama, kunci `migrate up`, `RestoreUserLimits` di antara dua worker, `/healthz` yang tidak bergantung pool, drain readiness ([13](13-skala-lanjutan.md#a-audit-aman-multi-instance))
 - [ ] Uji beban dari mesin terpisah dan lewat jaringan nyata (sekarang generator dan server berbagi CPU)
 - [x] CI GitHub Actions: tes backend dengan Postgres, lint/build frontend, build image
 - [x] Paket deploy satu server: Docker Compose + Caddy (HTTPS otomatis), backup/restore teruji, `make demo` via Cloudflare quick tunnel

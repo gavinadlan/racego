@@ -24,6 +24,7 @@ import (
 	"github.com/gavinadlan/racego/backend/internal/partner"
 	"github.com/gavinadlan/racego/backend/internal/payment"
 	"github.com/gavinadlan/racego/backend/internal/queue"
+	"github.com/gavinadlan/racego/backend/internal/runner"
 	"github.com/gavinadlan/racego/backend/internal/secretbox"
 	"github.com/gavinadlan/racego/backend/internal/tenant"
 	"github.com/gavinadlan/racego/backend/internal/ticket"
@@ -76,6 +77,7 @@ func NewRouter(d Deps) http.Handler {
 	uploads := upload.NewHandler(upload.Disk{Dir: d.Cfg.UploadDir})
 	verif := kyc.NewHandler(d.DB, d.Redis, d.KYCBox, d.Cfg.KYCDir, d.Cfg.AutoVerifyOrgs)
 	people := participant.NewHandler(d.DB, d.Redis)
+	runners := runner.NewHandler(d.DB, d.KYCBox)
 	draws := draw.NewHandler(d.DB)
 	if d.DrawSource != nil { // hanya tes yang mengisi ini; produksi selalu crypto/rand
 		draws.WithSource(d.DrawSource)
@@ -129,10 +131,15 @@ func NewRouter(d Deps) http.Handler {
 			r.Use(auth.Require)
 			r.Get("/me", authH.Me)
 			r.Patch("/me", authH.UpdateMe)
+			r.Get("/me/runner-profile", runners.Get)
+			r.Put("/me/runner-profile", runners.Save)
+			r.Delete("/me/runner-profile", runners.Delete)
+			r.Get("/me/orders", co.MyOrders)
 			r.Get("/me/tickets", tickets.MyTickets)
 			r.Post("/categories/{categoryID}/reservations", co.Reserve)
 			r.Post("/orders", co.CreateOrder)
 			r.Get("/orders/{orderID}", co.GetOrder)
+			r.Post("/orders/{orderID}/pay", co.PayOrder)
 			r.Post("/events/{eventID}/queue", waiting.Join)
 			r.Get("/events/{eventID}/queue/me", waiting.Status)
 			r.Delete("/events/{eventID}/queue/me", waiting.Leave)

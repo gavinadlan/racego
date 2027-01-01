@@ -100,6 +100,9 @@ function AccountMenu() {
           <Link href="/tickets" className={item} onClick={close}>
             Tiket saya
           </Link>
+          <Link href="/pesanan" className={item} onClick={close}>
+            Pesanan saya
+          </Link>
           {me.orgs.map((o) => (
             <Link key={o.slug} href={`/org/${o.slug}`} className={item} onClick={close}>
               Dashboard {o.name}
@@ -201,6 +204,7 @@ export function Footer() {
             <li><Link href="/kalender" className="hover:text-white">Kalender race</Link></li>
             <li><Link href="/kalender?arsip=1" className="hover:text-white">Arsip race</Link></li>
             <li><Link href="/tickets" className="hover:text-white">Tiket saya</Link></li>
+            <li><Link href="/pesanan" className="hover:text-white">Pesanan saya</Link></li>
           </ul>
         </div>
         <div className="text-sm">

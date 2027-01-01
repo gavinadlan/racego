@@ -45,7 +45,7 @@ Nomor baris mengacu pada kode saat dokumen ini ditulis, relatif terhadap `backen
 | Nomor order | Aman: UUID | `internal/checkout/handler.go:327` |
 | Undian | Aman: `pg_advisory_xact_lock` (berlaku per transaksi) | `internal/ticket/attend.go:66` |
 | Sesi login | Aman: tabel Postgres | `internal/auth/session.go:43` |
-| OTP | Penyimpanan di Redis, aman dibagi. Catatan lama (bukan soal multi-instance): kode dibandingkan sebelum percobaan dihitung, jadi tebakan serentak bisa melewati batas percobaan | `internal/auth/otp.go:104` |
+| OTP | Aman: penyimpanan di Redis. Kode dibandingkan sebelum percobaan dihitung, tetapi verifikasi hanya berhasil bila kuncinya masih bisa dihapus, dan kunci itu hilang setelah 5 salah. Koreksi: versi awal dokumen ini menyebutnya bisa dilewati tebakan serentak; `TestOTPCorrectGuessRacingPastLimitIsRejected` membuktikan tidak | `internal/auth/otp.go:104` |
 | CSRF, Turnstile | Aman: tanpa state (cek `Origin`; verifikasi ke penyedia) | `internal/auth/auth.go:33` |
 | Cache kategori dan event antrean (3 dtk) | Aman: kebasian terbatas 3 dtk, reservasi divalidasi Lua | `internal/checkout/handler.go:48`, `internal/queue/handler.go:27` |
 | Daftar event `Runner` (10 dtk) | Aman: hanya menunda event baru terlihat | `internal/queue/handler.go:287` |
@@ -223,4 +223,4 @@ Penghematan Postgres nyata, tetapi tidak ada ambang baca yang gagal tanpa cache 
 - 0,5 core per replika adalah pembatas buatan agar perbandingan adil; bukan ukuran server yang dianjurkan. Skala di atas N=4 dan lebih dari satu host tidak diuji, begitu juga Redis Cluster, Postgres mati, atau jaringan terpisah sebagian.
 - Derau besar: p95 5.000 tanpa antrean bisa 199–387 ms pada konfigurasi yang sama. Tiga eksekusi adalah minimum, bukan interval kepercayaan. Baris `n=1` ditandai.
 - Beban `war-noqueue` adalah semburan serempak di detik pembukaan, lebih tajam dari kedatangan nyata. Acuan C (N=1, N=4) dan intervensi D diukur berurutan, bukan diselang-seling, dan sebagian ronde memakai baterai.
-- Sisa dari audit (`RestoreUserLimits`, penyimpanan berkas lokal, `migrate up`, `/healthz`, urutan OTP) dicatat, tidak diperbaiki di sini.
+- Sisa dari audit (`RestoreUserLimits`, penyimpanan berkas lokal, `migrate up`, `/healthz`) dicatat, tidak diperbaiki di sini.
