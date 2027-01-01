@@ -273,18 +273,9 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	} else if ok {
-		// Snap gagal saat order dibuat: percobaan ulang inilah yang membuat tokennya.
-		if existing.Status == "pending" && existing.SnapToken == "" && time.Now().Before(existing.ExpiresAt) {
-			snapReq, err := h.snapRequestFor(ctx, existing)
-			if err != nil {
-				httpx.Internal(w, r, err)
-				return
-			}
-			if !h.startPayment(w, r, &existing, snapReq) {
-				return
-			}
+		if h.ensurePayment(w, r, &existing) {
+			httpx.JSON(w, http.StatusOK, existing)
 		}
-		httpx.JSON(w, http.StatusOK, existing)
 		return
 	}
 
@@ -411,13 +402,27 @@ func (h *Handler) snapRequestFor(ctx context.Context, o OrderResponse) (payment.
 	return h.snapRequest(o, categoryID, price, eventName, code, name, email), nil
 }
 
+// ensurePayment membuat token Snap untuk order pending yang belum punya (Snap gagal saat order dibuat).
+// Tidak melakukan apa-apa bila token sudah ada atau waktunya habis. false bila sudah membalas galat.
+func (h *Handler) ensurePayment(w http.ResponseWriter, r *http.Request, o *OrderResponse) bool {
+	if o.Status != "pending" || o.SnapToken != "" || !time.Now().Before(o.ExpiresAt) {
+		return true
+	}
+	req, err := h.snapRequestFor(r.Context(), *o)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return false
+	}
+	return h.startPayment(w, r, o, req)
+}
+
 // startPayment meminta token Snap, menyimpannya, dan mengisi o; false bila sudah membalas galat.
 func (h *Handler) startPayment(w http.ResponseWriter, r *http.Request, o *OrderResponse, req payment.SnapRequest) bool {
 	ctx := r.Context()
 	res, err := h.snap.CreateTransaction(ctx, req)
 	if err != nil {
-		// Order tetap pending; kirim ulang dengan Idempotency-Key yang sama (tombol di form pendaftaran)
-		// mencoba membuat token lagi sebelum timer habis.
+		// Order tetap pending; sebelum timer habis pembeli bisa mencoba lagi dari form pendaftaran (kirim ulang
+		// dengan Idempotency-Key yang sama) atau dari halaman order (PayOrder).
 		slog.ErrorContext(ctx, "snap gagal", "order_id", o.OrderID, "err", err)
 		httpx.Error(w, http.StatusBadGateway, "payment_unavailable", "Layanan pembayaran sedang sibuk, coba lagi sebentar")
 		return false

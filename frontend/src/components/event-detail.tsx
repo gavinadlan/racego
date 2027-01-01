@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { apiFetch, ApiError, type Category, type EventDetail, type Order, type Participant, type Reservation } from "@/lib/api";
+import { apiFetch, ApiError, JERSEY_SIZES, saveRunnerProfile, type Category, type EventDetail, type Order, type Participant, type Reservation, type RunnerProfile } from "@/lib/api";
 import { dayOfMonth, flagOffTime, formatCountdown, formatDate, formatDateTime, formatRupiah, textOn } from "@/lib/format";
 import { openSnap } from "@/lib/snap";
 import { useApi } from "@/lib/use-api";
@@ -68,7 +68,7 @@ export function EventDetailView() {
         <div className="space-y-16">
           <section id="kategori" className="scroll-mt-24">
             {reservation ? (
-              <CheckoutForm
+              <Checkout
                 event={event}
                 category={reservation.category}
                 reservation={reservation.res}
@@ -282,8 +282,6 @@ function CategoryPicker({
   );
 }
 
-const JERSEY = ["XS", "S", "M", "L", "XL", "XXL"];
-
 /** YYYY-MM-DD menurut zona waktu browser (untuk batas input tanggal). */
 function localDate(ms: number): string {
   const d = new Date(ms);
@@ -294,26 +292,26 @@ function emptyParticipant(): Participant {
   return { full_name: "", email: "", id_number: "", birth_date: "", gender: "", jersey_size: "", emergency_name: "", emergency_phone: "" };
 }
 
-function CheckoutForm({
-  event,
-  category,
-  reservation,
-  onExpired,
-}: {
-  event: EventDetail;
-  category: Category;
-  reservation: Reservation;
-  onExpired: () => void;
-}) {
+type CheckoutProps = { event: EventDetail; category: Category; reservation: Reservation; onExpired: () => void };
+
+/** Menunggu profil pelari dulu supaya form terisi sejak awal. Gagal dimuat bukan halangan: form tampil tanpa isian. */
+function Checkout(props: CheckoutProps) {
+  const { data, error } = useApi<RunnerProfile>("/v1/me/runner-profile");
+  if (!data && !error) return <Loading label="Menyiapkan form…" />;
+  return <CheckoutForm {...props} profile={data} />;
+}
+
+function CheckoutForm({ event, category, reservation, onExpired, profile }: CheckoutProps & { profile: RunnerProfile | null }) {
   const router = useRouter();
   const { me } = useSession();
-  // Peserta pertama diisi dari akun yang login; sisanya kosong.
+  // Peserta pertama diisi dari akun dan profil pelari; sisanya kosong.
   const [participants, setParticipants] = useState<Participant[]>(() =>
     Array.from({ length: reservation.qty }, (_, i) =>
-      i === 0 && me ? { ...emptyParticipant(), full_name: me.name.replace(/\s*\(.*\)$/, ""), email: me.email } : emptyParticipant(),
+      i === 0 && me ? { ...emptyParticipant(), ...profile, full_name: me.name.replace(/\s*\(.*\)$/, ""), email: me.email } : emptyParticipant(),
     ),
   );
   const [now, setNow] = useState(() => Date.now());
+  const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Satu kunci per reservasi: klik ganda / retry tidak membuat order dobel.
@@ -340,6 +338,18 @@ function CheckoutForm({
         headers: { "Idempotency-Key": idempotencyKey },
         body: { category_id: category.id, reservation_id: reservation.reservation_id, participants },
       });
+      if (remember) {
+        const p = participants[0];
+        // Gagal menyimpan profil tidak boleh menghalangi pembayaran.
+        await saveRunnerProfile({
+          id_number: p.id_number,
+          birth_date: p.birth_date ?? "",
+          gender: p.gender ?? "",
+          jersey_size: p.jersey_size,
+          emergency_name: p.emergency_name ?? "",
+          emergency_phone: p.emergency_phone ?? "",
+        }).catch(() => {});
+      }
       const goToOrder = () => router.push(`/orders/${order.order_id}`);
       if (order.mock || !order.snap_token) {
         goToOrder();
@@ -388,7 +398,7 @@ function CheckoutForm({
       {participants.map((p, i) => (
         <fieldset key={i} className="rounded-md bg-card p-6 ring-1 ring-line">
           <legend className="font-display px-1 text-2xl font-extrabold">Peserta {i + 1}</legend>
-          {i === 0 && me && <p className="text-sm text-muted">Nama dan email diisi dari akun kamu. Ubah bila slot ini untuk orang lain.</p>}
+          {i === 0 && me && <p className="text-sm text-muted">{profile?.id_number ? "Diisi dari profil pelari kamu." : "Nama dan email diisi dari akun kamu."} Ubah bila slot ini untuk orang lain.</p>}
 
           <h3 className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">Data diri</h3>
           <div className="mt-2 grid gap-4 sm:grid-cols-2">
@@ -414,7 +424,7 @@ function CheckoutForm({
             <Field label="Ukuran jersey" required hint="Ukuran tidak bisa diganti setelah bayar">
               <select className={inputCls} required value={p.jersey_size} onChange={(e) => update(i, "jersey_size", e.target.value)}>
                 <option value="">Pilih ukuran…</option>
-                {JERSEY.map((s) => (
+                {JERSEY_SIZES.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </select>
@@ -431,6 +441,15 @@ function CheckoutForm({
               <input className={inputCls} type="tel" inputMode="tel" autoComplete="off" placeholder="08xxxxxxxxxx" value={p.emergency_phone} onChange={(e) => update(i, "emergency_phone", e.target.value)} />
             </Field>
           </div>
+          {i === 0 && (
+            <label className="mt-6 flex items-start gap-3 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              <span>
+                <b>Simpan data peserta ini ke profil pelari</b>
+                <span className="block text-muted">Pendaftaran berikutnya terisi otomatis. Centang hanya bila ini datamu sendiri; bisa dihapus kapan saja di halaman Akun.</span>
+              </span>
+            </label>
+          )}
         </fieldset>
       ))}
 

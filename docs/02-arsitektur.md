@@ -32,6 +32,7 @@ flowchart TB
 | Modul | Tanggung jawab |
 | --- | --- |
 | `checkout` | Kuota di Redis (skrip Lua `reserve` / `release` / `confirm`), reservasi, pembuatan order |
+| `runner` | Profil pelari milik akun (opsional) untuk mengisi form pendaftaran; nomor identitas terenkripsi lewat `secretbox` |
 | `queue` | Antrian virtual per event: lobi, urutan acak, pemanggilan (Lua `join` / `status` / `admit` / `release`), pass HMAC yang diperiksa `checkout` lewat antarmuka `QueueGate` |
 | `ratelimit` | Pembatas INCR + EXPIRE di Redis, dipakai OTP dan antrian |
 | `payment` | Snap client (HTTP & mock), verifikasi & pemrosesan webhook Midtrans |
